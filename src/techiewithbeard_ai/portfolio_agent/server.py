@@ -166,11 +166,16 @@ async def query_langgraph_agent(
                 "✨ **You've completed your 3 free exploratory questions!**\n\n"
                 "Thank you for exploring Vishnu's portfolio agent! To ensure this demo remains fast and accessible for everyone, free exploratory queries are capped at 3 per visitor.\n\n"
                 "To continue chatting and exploring without any limits:\n\n"
-                "1. Click **Settings (⚙️)** in the top bar.\n"
+                "1. Click **Settings (⚙️)** in the top bar (or use the banner below).\n"
                 "2. Add your personal **OpenAI API Key** (`sk-...`) or free **Hugging Face Token** (`hf_...`).\n"
-                "3. Your credentials stay strictly in your browser session memory and unlock **unlimited questions**."
+                "3. Your credentials stay strictly in your browser session memory and unlock **unlimited questions**.\n\n"
+                f"You can also explore Vishnu's verified architecture directly at {target_url.rstrip('/')}/experience or get in touch at {target_url.rstrip('/')}/contact!"
             ),
-            references=[f"{target_url.rstrip('/')}/experience", f"{target_url.rstrip('/')}/demos"],
+            references=[
+                f"{target_url.rstrip('/')}/experience",
+                f"{target_url.rstrip('/')}/demos",
+                f"{target_url.rstrip('/')}/contact",
+            ],
             quota_remaining=0,
             is_free_tier=True,
             requires_custom_key=True,
