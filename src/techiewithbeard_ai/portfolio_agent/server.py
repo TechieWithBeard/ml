@@ -146,6 +146,11 @@ async def query_langgraph_agent(
     question = payload.question.strip()
     if not question:
         raise HTTPException(status_code=400, detail="Question cannot be empty")
+    if len(question) > 100:
+        return QueryResponse(
+            answer=f"Queries are limited to a maximum of 100 characters (your question has {len(question)} characters). Please ask a shorter, focused question!",
+            references=[],
+        )
 
     target_url = payload.target_url or "https://www.techiewithbeard.com"
 

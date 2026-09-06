@@ -76,6 +76,22 @@ def chat_with_agent(
         yield history, "", "Ready", "None", []
         return
 
+    clean_msg = message.strip()
+    if len(clean_msg) > 100:
+        err_history = [] if single_turn else list(history)
+        err_history.append({"role": "user", "content": message})
+        err_history.append({
+            "role": "assistant",
+            "content": f"Queries are limited to a maximum of 100 characters (your query has {len(clean_msg)} characters). Please ask a shorter, focused question!",
+        })
+        yield (
+            err_history,
+            "⚡ Tool: Error",
+            "📊 Token Meter: 0 tokens",
+            f"• Query exceeded 100-character limit ({len(clean_msg)}/100 chars).",
+        )
+        return
+
     # STEP 1: Immediately render user message & decision status card
     current_history = [] if single_turn else list(history)
     current_history.append({"role": "user", "content": message})
@@ -318,8 +334,8 @@ def render_portfolio_agent_tab():
 
     with gr.Row():
         msg_input = gr.Textbox(
-            label="Ask Vishnu's AI Agent",
-            placeholder="e.g. What did Vishnu do at AVEVA as Lead Architect?",
+            label="Ask Vishnu's AI Agent (max 100 chars)",
+            placeholder="e.g. What did Vishnu do at AVEVA as Lead Architect? (max 100 chars)",
             scale=3,
         )
         send_btn = gr.Button("Send Query 🚀", variant="primary", scale=1)
