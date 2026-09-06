@@ -146,12 +146,6 @@ async def query_langgraph_agent(
     question = payload.question.strip()
     if not question:
         raise HTTPException(status_code=400, detail="Question cannot be empty")
-    if len(question) > 100:
-        return QueryResponse(
-            answer=f"Queries are limited to a maximum of 100 characters (your question has {len(question)} characters). Please ask a shorter, focused question!",
-            references=[],
-        )
-
     target_url = payload.target_url or "https://www.techiewithbeard.com"
 
     # Determine custom credentials vs shared key
@@ -159,8 +153,23 @@ async def query_langgraph_agent(
         authorization.replace("Bearer ", "") if authorization and "Bearer " in authorization else None
     )
     custom_hf_token = x_hf_token
+    is_ollama = (payload.provider or "").lower() == "ollama"
 
-    has_custom_auth = bool(custom_openai_key or custom_hf_token)
+    has_custom_auth = bool(custom_openai_key or custom_hf_token or is_ollama)
+
+    # 100-character restriction is ONLY on free tier
+    max_chars = 1000 if has_custom_auth else 100
+    if len(question) > max_chars:
+        return QueryResponse(
+            answer=(
+                f"Queries are limited to a maximum of 1,000 characters (your question has {len(question)} characters). Please ask a more focused question!"
+                if has_custom_auth
+                else f"Queries on the free demo tier are limited to a maximum of 100 characters (your question has {len(question)} characters). Connect your personal API key in Settings (⚙️) for longer queries and unlimited chats!"
+            ),
+            references=[],
+            is_free_tier=not has_custom_auth,
+        )
+
     session_id = x_visitor_id or x_session_id or "anonymous"
 
     # Check freemium session quota (3 prompts free on shared demo key)

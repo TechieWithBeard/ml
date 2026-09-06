@@ -77,18 +77,24 @@ def chat_with_agent(
         return
 
     clean_msg = message.strip()
-    if len(clean_msg) > 100:
+    has_custom_auth = bool(api_key or (provider_choice == "Local (Ollama)"))
+    max_chars = 1000 if has_custom_auth else 100
+    if len(clean_msg) > max_chars:
         err_history = [] if single_turn else list(history)
         err_history.append({"role": "user", "content": message})
         err_history.append({
             "role": "assistant",
-            "content": f"Queries are limited to a maximum of 100 characters (your query has {len(clean_msg)} characters). Please ask a shorter, focused question!",
+            "content": (
+                f"Queries are limited to a maximum of 1,000 characters (your query has {len(clean_msg)} characters). Please ask a more focused question!"
+                if has_custom_auth
+                else f"Queries on the free tier are limited to a maximum of 100 characters (your query has {len(clean_msg)} characters). Connect your personal API key for longer queries!"
+            ),
         })
         yield (
             err_history,
             "⚡ Tool: Error",
             "📊 Token Meter: 0 tokens",
-            f"• Query exceeded 100-character limit ({len(clean_msg)}/100 chars).",
+            f"• Query exceeded character limit ({len(clean_msg)}/{max_chars} chars).",
         )
         return
 
@@ -334,8 +340,8 @@ def render_portfolio_agent_tab():
 
     with gr.Row():
         msg_input = gr.Textbox(
-            label="Ask Vishnu's AI Agent (max 100 chars)",
-            placeholder="e.g. What did Vishnu do at AVEVA as Lead Architect? (max 100 chars)",
+            label="Ask Vishnu's AI Agent (max 100 chars on free tier)",
+            placeholder="e.g. What did Vishnu do at AVEVA as Lead Architect? (max 100 chars on free tier)",
             scale=3,
         )
         send_btn = gr.Button("Send Query 🚀", variant="primary", scale=1)
