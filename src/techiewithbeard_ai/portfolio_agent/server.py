@@ -191,7 +191,7 @@ async def query_langgraph_agent(
 
     config = ModelConfig(
         provider=provider,
-        chat_model=payload.chat_model or ("gpt-4o-mini" if provider == "openai" else "Qwen/Qwen2.5-7B-Instruct"),
+        chat_model=payload.chat_model or ("gpt-5-nano" if provider == "openai" else "Qwen/Qwen2.5-7B-Instruct"),
         openai_api_key=SecretStr(api_key_str) if api_key_str else None,
         openai_base_url=payload.openai_base_url,
         hf_token=SecretStr(hf_token_str) if hf_token_str else None,

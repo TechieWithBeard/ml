@@ -45,7 +45,7 @@ def on_provider_change(provider: str):
         return (
             gr.update(visible=True, label="OpenAI API Key (Session-Stored)", placeholder="sk-... (Leave empty to use 3 free demo queries)"),
             gr.update(visible=True, value="https://api.openai.com/v1"),
-            gr.update(value="gpt-4o-mini"),
+            gr.update(value="gpt-5-nano"),
         )
     elif provider == "Hugging Face":
         return (
@@ -113,7 +113,7 @@ def chat_with_agent(
     if api_key:
         session_token_store["api_key"] = api_key
 
-    default_model = "gpt-4o-mini" if provider == "openai" else ("Qwen/Qwen2.5-7B-Instruct" if provider == "hugging face" else "llama3.2")
+    default_model = "gpt-5-nano" if provider == "openai" else ("Qwen/Qwen2.5-7B-Instruct" if provider == "hugging face" else "llama3.2")
 
     config = ModelConfig(
         provider=provider,
@@ -297,7 +297,7 @@ def render_portfolio_agent_tab():
             label="Base Endpoint URL",
         )
         model_name_input = gr.Textbox(
-            value="gpt-4o-mini",
+            value="gpt-5-nano",
             label="Chat Model Name",
         )
         single_turn_cb = gr.Checkbox(

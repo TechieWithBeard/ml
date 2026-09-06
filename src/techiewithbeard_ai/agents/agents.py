@@ -74,7 +74,7 @@ def get_chat_model(config: ModelConfig):
         
         from langchain_openai import ChatOpenAI
         return ChatOpenAI(
-            model=config.chat_model or "gpt-4o-mini",
+            model=config.chat_model or "gpt-5-nano",
             api_key=api_key,
             base_url=config.openai_base_url or None,
             temperature=config.temperature,
