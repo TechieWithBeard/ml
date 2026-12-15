@@ -1,5 +1,9 @@
+import ipaddress
+import logging
 import os
+import time
 from typing import Any, Dict, List, Optional
+from urllib.parse import urlparse
 from fastapi import FastAPI, Header, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, SecretStr
@@ -7,6 +11,97 @@ from pydantic import BaseModel, SecretStr
 from techiewithbeard_ai.schema.provider import ModelConfig
 from techiewithbeard_ai.portfolio_agent.discovery import discover_mcp_tools
 from techiewithbeard_ai.portfolio_agent.graph import build_portfolio_agent_graph
+
+logger = logging.getLogger(__name__)
+
+DEFAULT_TARGET_URL = "https://www.techiewithbeard.com"
+ALLOWED_TARGET_HOSTS = {
+    "techiewithbeard.com",
+    "www.techiewithbeard.com",
+    "vishnu-portfolio-api.onrender.com",
+}
+
+
+def _is_private_or_internal_host(hostname: str) -> bool:
+    host = hostname.strip().lower().strip("[]")
+    if not host or host in {"localhost", "0.0.0.0", "::", "::1"} or host.endswith((".local", ".internal", ".localhost")):
+        return True
+    try:
+        ip = ipaddress.ip_address(host)
+        return (
+            ip.is_private
+            or ip.is_loopback
+            or ip.is_link_local
+            or ip.is_multicast
+            or ip.is_reserved
+            or ip.is_unspecified
+        )
+    except ValueError:
+        return False
+
+
+def _sanitize_target_url(raw_url: Optional[str]) -> str:
+    if not raw_url or not isinstance(raw_url, str):
+        return DEFAULT_TARGET_URL
+    try:
+        parsed = urlparse(raw_url.strip())
+        if parsed.username or parsed.password:
+            return DEFAULT_TARGET_URL
+        host = (parsed.hostname or "").lower()
+        is_local = not os.environ.get("RENDER") and host in {"localhost", "127.0.0.1"}
+        if host in ALLOWED_TARGET_HOSTS and parsed.scheme == "https":
+            return f"{parsed.scheme}://{parsed.netloc}"
+        if is_local and parsed.scheme in {"http", "https"}:
+            return f"{parsed.scheme}://{parsed.netloc}"
+    except Exception:
+        pass
+    return DEFAULT_TARGET_URL
+
+
+def _sanitize_openai_base_url(raw_url: Optional[str], has_custom_key: bool) -> Optional[str]:
+    # Never forward server OPENAI_API_KEY to a caller-supplied base URL.
+    if not has_custom_key or not raw_url or not isinstance(raw_url, str):
+        return None
+    try:
+        parsed = urlparse(raw_url.strip())
+        if parsed.scheme != "https" or parsed.username or parsed.password or not parsed.hostname:
+            return None
+        if _is_private_or_internal_host(parsed.hostname):
+            return None
+        return raw_url.strip().rstrip("/")
+    except Exception:
+        return None
+
+
+def _sanitize_ollama_url(raw_url: Optional[str]) -> str:
+    if os.environ.get("RENDER") or not raw_url or not isinstance(raw_url, str):
+        return "http://localhost:11434"
+    try:
+        parsed = urlparse(raw_url.strip())
+        host = (parsed.hostname or "").lower()
+        if parsed.scheme in {"http", "https"} and host in {"localhost", "127.0.0.1"} and not parsed.username and not parsed.password:
+            return f"{parsed.scheme}://{parsed.netloc}"
+    except Exception:
+        pass
+    return "http://localhost:11434"
+
+
+def _allowed_cors_origins() -> List[str]:
+    origins = [
+        "https://www.techiewithbeard.com",
+        "https://techiewithbeard.com",
+        "https://vishnu-portfolio.onrender.com",
+        "https://vishnu-portfolio-api.onrender.com",
+    ]
+    extra = os.environ.get("ALLOWED_ORIGINS", "")
+    for item in extra.split(","):
+        cleaned = item.strip()
+        if cleaned:
+            origins.append(cleaned)
+    if not os.environ.get("RENDER"):
+        origins.extend(["http://localhost:4200", "http://localhost:3000", "http://localhost:5173", "http://127.0.0.1:4200"])
+    return origins
+
 
 app = FastAPI(
     title="Vishnu Thankappan Portfolio LangGraph Agent",
@@ -16,14 +111,11 @@ app = FastAPI(
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_origins=_allowed_cors_origins(),
+    allow_credentials=False,
+    allow_methods=["GET", "POST", "OPTIONS"],
+    allow_headers=["Content-Type", "Authorization", "x-openai-key", "x-hf-token", "x-visitor-id", "x-session-id"],
 )
-
-
-import time
 
 MAX_FREE_PROMPTS = 3
 SESSION_STORE: Dict[str, Dict[str, Any]] = {}
@@ -146,14 +238,14 @@ async def query_langgraph_agent(
     question = payload.question.strip()
     if not question:
         raise HTTPException(status_code=400, detail="Question cannot be empty")
-    target_url = payload.target_url or "https://www.techiewithbeard.com"
+    target_url = _sanitize_target_url(payload.target_url)
 
     # Determine custom credentials vs shared key
     custom_openai_key = x_openai_key or (
-        authorization.replace("Bearer ", "") if authorization and "Bearer " in authorization else None
+        authorization.replace("Bearer ", "").strip() if authorization and "Bearer " in authorization else None
     )
     custom_hf_token = x_hf_token
-    is_ollama = (payload.provider or "").lower() == "ollama"
+    is_ollama = (not os.environ.get("RENDER")) and ((payload.provider or "").lower() == "ollama")
 
     has_custom_auth = bool(custom_openai_key or custom_hf_token or is_ollama)
 
@@ -202,14 +294,19 @@ async def query_langgraph_agent(
 
     api_key_str = custom_openai_key or os.environ.get("OPENAI_API_KEY")
     hf_token_str = custom_hf_token or os.environ.get("HUGGINGFACEHUB_API_TOKEN")
+    safe_openai_base_url = _sanitize_openai_base_url(
+        payload.openai_base_url,
+        has_custom_key=bool(custom_openai_key),
+    )
+    safe_ollama_url = _sanitize_ollama_url(payload.ollama_url)
 
     config = ModelConfig(
         provider=provider,
-        chat_model=payload.chat_model or ("gpt-5-nano" if provider == "openai" else "Qwen/Qwen2.5-7B-Instruct"),
+        chat_model=payload.chat_model or ("gpt-4o-mini" if provider == "openai" else "Qwen/Qwen2.5-7B-Instruct"),
         openai_api_key=SecretStr(api_key_str) if api_key_str else None,
-        openai_base_url=payload.openai_base_url,
+        openai_base_url=safe_openai_base_url,
         hf_token=SecretStr(hf_token_str) if hf_token_str else None,
-        ollama_url=payload.ollama_url or "http://localhost:11434",
+        ollama_url=safe_ollama_url,
         temperature=0.1,
         max_new_tokens=512,
     )
@@ -251,8 +348,9 @@ async def query_langgraph_agent(
             is_free_tier=not has_custom_auth,
             requires_custom_key=False,
         )
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Agent graph execution failed: {str(e)}")
+    except Exception:
+        logger.exception("Agent graph execution failed")
+        raise HTTPException(status_code=500, detail="Agent graph execution failed.")
 
 
 # Mount Gradio interactive cockpit at root
